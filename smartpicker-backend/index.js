@@ -4,6 +4,7 @@ const cors = require('cors');
 
 const app = express();
 app.use(cors());
+app.use(express.json());
 const PORT = 3000;
 
 //configurar ligacao com a BD
@@ -54,7 +55,7 @@ app.post('/api/encomendas/:id/pausar', async(req, res) => {
 app.post('/api/encomendas/:id/reclamar', async (req, res) =>{
     const idEncomenda = req.params.id;
     const idPicker = 1; // Ainda n existe picker por isso o id default e 1
-    console.log("Recebi um pedido para reclamar a encomenda:", req.params.id); // <--- ADICIONA ESTE LOG
+    console.log("Recebi um pedido para reclamar a encomenda:", req.params.id);
 
     try{
         //Logica "anti-race condition"
@@ -76,6 +77,7 @@ app.post('/api/encomendas/:id/reclamar', async (req, res) =>{
         res.status(500).json({erro: "ERRO ao reclamar encomenda."});
     }
 });
+
 
 app.post('/api/encomendas/:id/terminar', async(req, res) => {
     const idEnc = req.params.id;
@@ -125,6 +127,68 @@ app.get('/api/encomendas/ativa', async (req, res) =>{
     }
 })
 
+app.get('/api/encomendas/minhas/:pickerId', async(req, res) =>{
+    const idPicker = req.params.pickerId;
+    try{
+        const query = 
+        `SELECT * FROM encomendas e
+         WHERE picker_id = $1 and status != 'concluida'
+         ORDER BY hora_limite ASC`;
+
+         const { rows } = await pool.query(query,[idPicker]);
+         res.json(rows);
+
+    }catch(erro){
+        console.error(erro);
+        res.status(500).json({erro: "erro ao carregar"});
+    }
+})
+
+app.post('/api/pedidos-globais', async(req, res) => {
+    const { nome_cliente, itens } = req.body;
+
+    try{
+        const pedidoQ = `
+        INSERT INTO pedidos_globais (nome_cliente)
+        VALUES ($1) RETURNING id`;
+
+        const resPed = await pool.query(pedidoQ, [nome_cliente]);
+        const pedidoGlobalID = resPed.rows[0].id;
+
+        let missaoporsetor = {};
+
+        for(let item of itens){
+            const resProduto = await pool.query('SELECT setor FROM produtos WHERE id = $1', [item.produto_id]);
+            const setor = resProduto.rows[0].setor;
+
+            if(!missaoporsetor[setor]){
+                missaoporsetor[setor] = [];
+            
+            }
+            missaoporsetor[setor].push(item);
+        }
+        for(const [setor, listaProd] of Object.entries(missaoporsetor)){
+            const missonQ = `INSERT INTO encomendas (tipo_encomenda, status, pedido_global_id, hora_limite)
+                            VALUES ($1, 'pendente', $2, NOW() + INTERVAL '2 hours') RETURNING id`;
+
+            const resMissao = await pool.query(missonQ, [setor, pedidoGlobalID]);
+            const missoaID = resMissao.rows[0].id;
+
+            for(let prod of listaProd){
+                await pool.query('INSERT INTO itens_encomenda (encomenda_id, produto_id, quantidade) VALUES ($1, $2, $3)', 
+                    [missoaID, prod.produto_id, prod.quant]);
+            }
+        }
+        res.json({
+            sucesso: true,
+            mensagem: `pedido de ${nome_cliente} processado! Criadas missoes para: ${Object.keys(missaoporsetor).join(' , ')}`
+        });
+
+    }catch(erro){
+        console.error("Errp ao processar pedido: ", erro);
+        res.status(500).json({erro: "erro interno no servidor"});
+    }
+});
 
 app.listen(PORT, () =>{
     console.log(`SUCESSO smartpicker a correr em http://localhost:${PORT}`);

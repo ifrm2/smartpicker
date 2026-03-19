@@ -8,7 +8,7 @@ function App() {
   const [itensPicking, setItensPicking] = useState([]); // Lista de produtos para apanhar
   const [modoPicking, setModoPicking] = useState(false); // Controla qual ecra é mostrado
   const [itensChecked, setItensChecked] = useState([]);  // vai guardar o indice das linhas q ja foram apanhadas
-
+  const [minhasEncomendas, setMinhasEncomendas] = useState([]);
 
   //carregar pendentes
   const carregarPendentes = () =>{
@@ -62,6 +62,7 @@ function App() {
             setItensPicking([]);
             setModoPicking(false);
             carregarEncomendas();
+            carregarMinhasEncomendas();
           }
         }).catch(erro => console.error("erro ao pausar pedido: ", erro));
   } ;
@@ -85,10 +86,19 @@ function App() {
       })
       .catch(erros => console.error("Erro no pedido: ", erros));
   };
+  const carregarMinhasEncomendas = () =>{
+    const myId = 1;
+
+    fetch(`http://localhost:3000/api/encomendas/minhas/${myId}`)
+      .then(res => res.json())
+      .then(dados => setMinhasEncomendas(dados))
+      .catch(erro => console.error(erro));
+  }
 
   useEffect(() => {
     //carregarEncomendas();
     verificarTrabalhoAtual();
+    carregarMinhasEncomendas();
   }, []);
 
   //funcao clicar botao
@@ -122,7 +132,8 @@ function App() {
             style={{border: 'none',
                   backgroundColor: '#ffc107',
                   marginBottom: '10px',   
-                  justifyContent: 'center'
+                  justifyContent: 'center',
+                  cursor: 'pointer'
               }}
               onClick={() => pausarEncomenda()}>
               <FaArrowLeft size={24}/>
@@ -165,7 +176,7 @@ function App() {
     <div>
       <h1>Dashboard - Pendentes</h1>
       {encomendas.length === 0 ? (
-        <p>Tudo limpo! GOOD JOB!!</p>):(
+        <p>Não ha nada para ver aqui</p>):(
         <table border = "1" style = {{width: '100%', borderCollapse: 'collapse'}}>
           <thead>
             <tr style = {{backgroundColor: '#eee'}}>
@@ -195,6 +206,39 @@ function App() {
           </tbody>
         </table>
       )}
+      <h2>Puxados pelo user</h2>
+      { minhasEncomendas.length === 0 ? (
+        <p>nao ha encomendas puxadas por este user</p>
+      ):(
+        <table border = "1" style = {{width: '100%', borderCollapse: 'collapse'}}>
+          <thead>
+            <tr style={{backgroundColor: '#fff3cd'}}>
+              <th style={{padding: '10px'}}>Hora</th>
+              <th style={{padding: '10px'}}>Tipo</th>
+              <th style={{padding: '10px'}}>Ação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {minhasEncomendas.map((enc) =>(
+              <tr key={enc.id} style={{textAlign: 'center'}}>
+                <td style={{padding: '10px'}}>
+                  {new Date(enc.hora_limite).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
+                </td>
+                <td style={{padding: '10px'}}>{enc.tipo_encomenda}</td>
+                <td style={{padding: '10px'}}>
+                  <button
+                    style={{padding: '5px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', cursor: 'pointer', borderRadius: '4px'}}
+                    onClick={() => puxarEncomenda(enc.id)}
+                  > 
+                    Retomar
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
     </div>
       )}
     </div>
