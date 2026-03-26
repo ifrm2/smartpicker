@@ -30,16 +30,20 @@ function App() {
   //verificar se ja tenho trabalho (corre ao iniciar)
   const verificarTrabalhoAtual = () =>{
     fetch('http://localhost:3000/api/encomendas/ativa')
-    .then(res=>res.json())
+    .then(res => res.json())
     .then(dados => {
+      console.log("🕵️ Dados recebidos do Back-End:", dados); // Vai imprimir na consola
+      
       if(dados.length > 0){
         setItensPicking(dados);
         setModoPicking(true);
       } else {
+        //alert("⚠️ O Back-End diz que tens encomendas, mas que elas não têm produtos válidos lá dentro!");
         setModoPicking(false);
         carregarEncomendas();
       }
     })
+    .catch(erro => console.error("❌ Erro no fetch:", erro));
   }
 
   //funcção para carregar a lista
@@ -101,16 +105,20 @@ function App() {
     carregarMinhasEncomendas();
   }, []);
 
+  
   //funcao clicar botao
-  const puxarEncomenda = (id) =>{
-    fetch(`http://localhost:3000/api/encomendas/${id}/reclamar`, {
+  const puxarEncomenda = (tipo_encomenda) =>{
+    fetch(`http://localhost:3000/api/lotes/${tipo_encomenda}/reclamar`, {
       method: `POST`, //é um post, nao é get
+      headers: {
+        'Content-Type': 'application/json'
+      }
     })
     .then(res => res.json())
     .then(resposta =>{
       if(resposta.sucesso){
         //alert("✅" + resposta.mensagem);
-        //carregarEncomendas(); // atualiza a lista para remocer a q foi puxada
+        carregarEncomendas(); // atualiza a lista para remocer a q foi puxada
         verificarTrabalhoAtual();
       }else{
         alert("❌" + resposta.mensagem);
@@ -141,6 +149,7 @@ function App() {
           <table border="1" style={{width: '100%', borderCollapse: 'collapse'}}>
             <thead>
             <tr style={{backgroundColor: 'e88g5e9'}}>
+              <th style={{padding: '10px'}}>Encomenda</th>
               <th style={{padding: '10px'}}>Local</th>
               <th style={{padding: '10px'}}>Produto</th>
               <th style={{padding: '10px'}}>Qtd</th>
@@ -150,6 +159,7 @@ function App() {
           <tbody>
             {itensPicking.map((item, i) => (
               <tr key = {i} style={{textAlign:'center', fontSize:'18px'}}>
+                <td style={{padding: '15px', fontWeight:'bold'}}>{item.encomenda_id}</td>
                 <td style={{padding: '15px', fontWeight:'bold'}}>{item.corredor}-{item.prateleira}</td>
                 <td style={{padding:'15px'}}>{item.nome}<br/><small style={{color:'gray'}}>{item.ean}</small></td>
                 <td style={{padding:'15px', fontWeight:'bold'}}>{item.quantidade}</td>
@@ -197,7 +207,8 @@ function App() {
                 <td style={{padding: '10px'}}>{/*O botao agr chama a função real*/}
                   <button
                     style={{padding: '5px 10px', backgroundColor: '#28a745', color: 'white', border: 'none', cursor: 'pointer', borderRadius: '4px'}}
-                    onClick={() => puxarEncomenda(enc.id)}
+                    onClick={() => puxarEncomenda(enc.tipo_encomenda)}
+                    disabled={minhasEncomendas.length > 0}
                     >Puxar
                   </button>
                 </td>
@@ -228,7 +239,7 @@ function App() {
                 <td style={{padding: '10px'}}>
                   <button
                     style={{padding: '5px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', cursor: 'pointer', borderRadius: '4px'}}
-                    onClick={() => puxarEncomenda(enc.id)}
+                    onClick={verificarTrabalhoAtual}
                   > 
                     Retomar
                   </button>

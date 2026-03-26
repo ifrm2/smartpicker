@@ -19,12 +19,15 @@ const pool = new Pool({
 app.get('/api/encomendas/pendentes', async (req, res) =>{
     try{
         const query = `
-        SELECT e.id, e.hora_limite, e.tipo_encomenda, COUNT(i.id) as num_linhas
+        SELECT 
+            e.tipo_encomenda, 
+            MIN(e.hora_limite) as hora_limite, 
+            COUNT(i.id) as num_linhas
         FROM encomendas e
         LEFT JOIN itens_encomenda i ON e.id = i.encomenda_id
         WHERE e.status = 'pendente'
-        GROUP BY e.id
-        ORDER BY e.hora_limite ASC`;
+        GROUP BY e.tipo_encomenda
+        ORDER BY hora_limite ASC`;
 
         const resultado = await pool.query(query);
         res.json(resultado.rows);
@@ -52,23 +55,43 @@ app.post('/api/encomendas/:id/pausar', async(req, res) => {
 });
 
 //Reclamar uma encomenda (Puxar)
-app.post('/api/encomendas/:id/reclamar', async (req, res) =>{
-    const idEncomenda = req.params.id;
+app.post('/api/lotes/:tipo/reclamar', async (req, res) =>{
+    //const idEncomenda = req.params.id;
+    const tipoLote = req.params.tipo;
     const idPicker = 1; // Ainda n existe picker por isso o id default e 1
-    console.log("Recebi um pedido para reclamar a encomenda:", req.params.id);
+    console.log(`Recebi um pedido para reclamar lote do tipo ${tipoLote}`);
 
     try{
+        //console.log(`Recebi um pedido para reclamar lote do tipo ${tipoLote}`);
+        //checar se picker tem trbalaho
+        const checkQ = `Select count(*) from encomendas where picker_id = $1 and status = 'em_progresso'`;
+        const checkResult = await pool.query(checkQ, [idPicker]);
+
+        console.log(`Recebi um pedido para reclamar lote do tipo ${tipoLote}`);
+
+        if(parseInt(checkResult.rows[0].count) > 0){
+            return res.status(403).json({
+                sucesso: false,
+                mensagem: "erro o utilizador ja tem trbalaho!"
+            });
+        }
+
         //Logica "anti-race condition"
         const query = `
         UPDATE encomendas 
         SET status = 'em_progresso', picker_id = $1
-        WHERE id = $2 AND status = 'pendente'`;
+        WHERE id in (
+            Select id from encomendas 
+            where tipo_encomenda = $2 and status = 'pendente'
+            limit 5 
+            )
+            returning id`;
 
-        const resultado = await pool.query(query, [idPicker, idEncomenda]);
+        const resultado = await pool.query(query, [idPicker, tipoLote]);
 
         if(resultado.rowCount === 0){
             //se nenhuma linha foi afetada então alguem puxou antes
-            return res.status(409).json({sucesso: false, mensagem: "Ups! Alguem ja puxou esta encomenda."});
+            return res.status(409).json({sucesso: false, mensagem: "Já nao ha missoes para este setor"});
         }
         //SUCESSO
         res.json({sucesso: true, mensgaem: "Encomenda reclamada com sucesso"});
@@ -115,7 +138,7 @@ app.get('/api/encomendas/ativa', async (req, res) =>{
       JOIN itens_encomenda i ON e.id = i.encomenda_id
       JOIN produtos p ON i.produto_id = p.id
       LEFT JOIN localizacoes l ON p.id = l.produto_id
-      WHERE e.picker_id = $1 AND e.status = 'em_progresso'
+      WHERE e.picker_id = $1 AND e.status != 'concluida'
       ORDER BY l.corredor ASC, l.prateleira ASC
     `;
 
@@ -130,10 +153,11 @@ app.get('/api/encomendas/ativa', async (req, res) =>{
 app.get('/api/encomendas/minhas/:pickerId', async(req, res) =>{
     const idPicker = req.params.pickerId;
     try{
-        const query = 
-        `SELECT * FROM encomendas e
-         WHERE picker_id = $1 and status != 'concluida'
-         ORDER BY hora_limite ASC`;
+        const query = `
+        SELECT tipo_encomenda, COUNT(id) as total_caixas
+        FROM encomendas 
+        WHERE picker_id = $1 AND status = 'em_progresso'
+        GROUP BY tipo_encomenda`;
 
          const { rows } = await pool.query(query,[idPicker]);
          res.json(rows);
