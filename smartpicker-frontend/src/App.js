@@ -235,7 +235,7 @@ function App() {
                 <td style={{padding: '10px'}}>
                   {new Date(enc.hora_limite).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
                 </td>
-                <td style={{padding: '10px'}}>{enc.tipo_encomenda}</td>
+                <td style={{padding: '40px'}}>{enc.tipo_encomenda}</td>
                 <td style={{padding: '10px'}}>
                   <button
                     style={{padding: '5px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', cursor: 'pointer', borderRadius: '4px'}}
