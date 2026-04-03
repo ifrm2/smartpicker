@@ -122,10 +122,10 @@ app.post('/api/encomendas/:id/terminar', async(req, res) => {
 });
 
 //ver encomenda puxada
+//ver encomenda puxada
 app.get('/api/encomendas/ativa', async (req, res) =>{
-    const idPicker = 1; // continua deflault
+    const idPicker = 1; 
     try{
-        //Encomenda -> Itens -> Produtos -> Localizações
        const query = `
       SELECT 
         e.id as encomenda_id,
@@ -138,7 +138,7 @@ app.get('/api/encomendas/ativa', async (req, res) =>{
       JOIN itens_encomenda i ON e.id = i.encomenda_id
       JOIN produtos p ON i.produto_id = p.id
       LEFT JOIN localizacoes l ON p.id = l.produto_id
-      WHERE e.picker_id = $1 AND e.status != 'concluida'
+      WHERE e.picker_id = $1 AND e.status = 'em_progresso'
       ORDER BY l.corredor ASC, l.prateleira ASC
     `;
 
