@@ -38,7 +38,7 @@ app.get('/api/encomendas/pendentes', async (req, res) =>{
 })
 
 app.post('/api/encomendas/:id/pausar', async(req, res) => {
-    const idEncomenda = req.params.id;  
+    const { id } = req.params.id;  
 
     try {
         const query = `
@@ -46,8 +46,9 @@ app.post('/api/encomendas/:id/pausar', async(req, res) => {
             SET status = 'pendente' 
             WHERE id = $1`;
 
-            await pool.query(query, [idEncomenda]);
-            res.json({sucesso: true, mensagem: "Encomenda coloca em pausa"});
+            await pool.query(query, [id]);
+            res.json({ sucesso: true, mensagem:`Encomenda ${id} colocado em pendente` });
+
     } catch (erro) {
         console.error(erro);
         res.status(500).json({erro: "Erro ao colocar encomenda em pausa"});

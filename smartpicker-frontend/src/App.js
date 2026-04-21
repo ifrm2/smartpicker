@@ -53,42 +53,61 @@ function App() {
     .then(dados => setEncomendas(dados))
     .catch(erro => console.error(erro));
   };
-  const pausarEncomenda = () => {
-    const idEncomenda = itensPicking[0]?.encomenda_id;
-    if(!idEncomenda) return;
 
-    fetch(`http://localhost:3000/api/encomendas/${idEncomenda}/pausar`, 
-      {method: `POST`})
-        .then(res => res.json())
-        .then(resposta => {
-          if(resposta.sucesso){
+ const pausarLote = async () => {
+    // 1. Descobrir os IDs das encomendas que estão abertas no ecrã de picking
+    const idsParaPausar = [...new Set(itensPicking.map(item => item.encomenda_id))];
 
-            setItensPicking([]);
-            setModoPicking(false);
-            carregarEncomendas();
-            carregarMinhasEncomendas();
-          }
-        }).catch(erro => console.error("erro ao pausar pedido: ", erro));
-  } ;
-  const terminarEncomenda = () =>{
-    const idEncomenda = itensPicking[0]?.encomenda_id;
-    if(!idEncomenda) return;
+    try {
+      // 2. Avisar o Back-End para colocar TODAS as encomendas do Lote em 'pendente'
+      for (const id of idsParaPausar) {
+        await fetch(`http://localhost:3000/api/encomendas/${id}/pausar`, {
+          method: 'POST'
+        });
+      }
 
-    fetch(`http://localhost:3000/api/encomendas/${idEncomenda}/terminar`, {
-      method: `POST`
-    }).then(res => res.json())
-      .then(resposta => {
-        if(resposta.sucesso){
-          alert("conseguiiii" + resposta.mensagem);
-          setItensPicking([]);
-          setItensChecked([]);
-          setModoPicking(false);
-          carregarEncomendas();
-        }else {
-          alert("Nao consegui. Algum erro aconteceu ao temrianr encomenda!");
-        }
-      })
-      .catch(erros => console.error("Erro no pedido: ", erros));
+      // 3. A MAGIA VISUAL: Dizer ao React para voltar ao Dashboard
+      setModoPicking(false); // Esconde o ecrã verde
+      setItensPicking([]);   // Limpa a lista atual
+
+      // 4. Mandar as tabelas do Dashboard irem buscar os dados novos e limpos
+      carregarEncomendas();
+      carregarMinhasEncomendas();
+
+    } catch (erro) {
+      console.error("Erro ao pausar o lote: ", erro);
+      alert("Houve um erro ao tentar pausar as encomendas.");
+    }
+  };
+const terminarLoteCompleto = async () => {
+    // 1. O React olha para a tabela e descobre todos os IDs únicos que lá estão (ex: [1, 2, 3])
+    const todosIdsDoLote = [...new Set(itensPicking.map(item => item.encomenda_id))];
+
+    try {
+      // 2. O Loop Mágico: Vai ao Back-End fechar CADA UMA das encomendas da lista
+      for (const id of todosIdsDoLote) {
+        console.log(`A fechar a encomenda #${id}...`);
+        await fetch(`http://localhost:3000/api/encomendas/${id}/terminar`, {
+          method: 'POST'
+        });
+      }
+
+      // 3. Só quando TODAS estiverem fechadas é que dá o alerta
+      alert("✅ Excelente! Todas as encomendas deste lote foram terminadas.");
+
+      // 4. O tal "Soft Refresh" que falámos há pouco! 
+      // Fecha o ecrã verde e atualiza as tabelas do Dashboard automaticamente.
+      setModoPicking(false);
+      setItensPicking([]);
+      setItensChecked([]);
+      
+      carregarEncomendas(); 
+      carregarMinhasEncomendas();
+
+    } catch (erros) {
+      console.error("Erro ao terminar o lote: ", erros);
+      alert("Atenção: Houve um erro ao tentar terminar as encomendas.");
+    }
   };
   const carregarMinhasEncomendas = () =>{
     const myId = 1;
@@ -143,7 +162,7 @@ function App() {
                   justifyContent: 'center',
                   cursor: 'pointer'
               }}
-              onClick={() => pausarEncomenda()}>
+              onClick={() => pausarLote()}>
               <FaArrowLeft size={24}/>
               </button>
           <table border="1" style={{width: '100%', borderCollapse: 'collapse'}}>
@@ -180,7 +199,7 @@ function App() {
               opacity: (itensChecked.length === itensPicking.length) ? 1 : 0.6
             }}
               disabled = {itensChecked.length !== itensPicking.length}
-              onClick={() => terminarEncomenda()}>Terminar Encomenda</button>
+              onClick={() => terminarLoteCompleto()}>Terminar lista de picking</button>
         </div>
       ):(
     <div>
