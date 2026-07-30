@@ -124,6 +124,25 @@ const terminarLoteCompleto = async () => {
     carregarMinhasEncomendas();
   }, []);
 
+  const retomarLote = async (tipo_encomenda) =>{
+    try{
+        const resposta = await fetch(
+          `http://localhost:3000/api/lotes/${tipo_encomenda}/retomar`,
+          {method: 'POST'} 
+        );
+        const dados = await resposta.json();
+        if(!resposta.ok){
+          alert(dados.mensagem);
+          return;
+        }
+        verificarTrabalhoAtual();
+        carregarMinhasEncomendas();
+    }catch(erro){
+        console.error('Erro ao retomar lote: ', erro);
+        alert('Noa foi possivel remtoar');
+    }
+  }
+
   
   //funcao clicar botao
   const puxarEncomenda = (tipo_encomenda) =>{
@@ -146,6 +165,8 @@ const terminarLoteCompleto = async () => {
     })
     .catch(erro => console.error("Erro no pedido: ", erro));
   };
+
+
 
   return (
     <div style = {{padding: '20px', fontFamily: 'Arial'}}>
@@ -258,7 +279,7 @@ const terminarLoteCompleto = async () => {
                 <td style={{padding: '10px'}}>
                   <button
                     style={{padding: '5px 10px', backgroundColor: '#007bff', color: 'white', border: 'none', cursor: 'pointer', borderRadius: '4px'}}
-                    onClick={verificarTrabalhoAtual}
+                    onClick={() => retomarLote(enc.tipo_encomenda)}
                   > 
                     Retomar
                   </button>

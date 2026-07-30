@@ -38,12 +38,12 @@ app.get('/api/encomendas/pendentes', async (req, res) =>{
 })
 
 app.post('/api/encomendas/:id/pausar', async(req, res) => {
-    const { id } = req.params.id;  
+    const id = req.params.id;  
 
     try {
         const query = `
             UPDATE encomendas
-            SET status = 'pendente' 
+            SET status = 'em_pausa' 
             WHERE id = $1`;
 
             await pool.query(query, [id]);
@@ -123,7 +123,6 @@ app.post('/api/encomendas/:id/terminar', async(req, res) => {
 });
 
 //ver encomenda puxada
-//ver encomenda puxada
 app.get('/api/encomendas/ativa', async (req, res) =>{
     const idPicker = 1; 
     try{
@@ -157,8 +156,8 @@ app.get('/api/encomendas/minhas/:pickerId', async(req, res) =>{
         const query = `
         SELECT tipo_encomenda, COUNT(id) as total_caixas
         FROM encomendas 
-        WHERE picker_id = $1 AND status = 'em_progresso'
-        GROUP BY tipo_encomenda`;
+        WHERE picker_id = $1 AND status IN ('em_progresso', 'em_pausa')
+        GROUP BY tipo_encomenda`;   
 
          const { rows } = await pool.query(query,[idPicker]);
          res.json(rows);
@@ -166,6 +165,39 @@ app.get('/api/encomendas/minhas/:pickerId', async(req, res) =>{
     }catch(erro){
         console.error(erro);
         res.status(500).json({erro: "erro ao carregar"});
+    }
+})
+
+app.post('/api/lotes/:tipo/retomar', async(req, res) => {
+    const tipoLote = req.params.tipo;
+    const idPicker = 1;
+    try{
+        const query = `
+        UPDATE encomendas 
+        SET status = 'em_progresso' 
+        WHERE picker_id = $1
+            AND tipo_encomenda = $2
+            AND status = 'em_pausa'
+        RETURNING id`;
+        
+        const resultado = await pool.query(query, [idPicker, tipoLote]);
+
+        if(resultado.rowCount === 0){
+            return res.status(404).json({
+                sucesso: false, 
+                mensagem: 'Não existe nemnhum lote puxado'
+            });
+        }
+        res.json({
+                sucesso: true,
+                mensagem: 'Lote retomado com sucesso!'
+            });
+    }catch(erro){
+        console.error(erro);
+        res.status(500).json({
+            sucesso:false,
+            mensagem: 'erro ao retomar o lote'
+        });
     }
 })
 
