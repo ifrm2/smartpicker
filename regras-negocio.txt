@@ -1,0 +1,176 @@
+SMARTPICKER — REGRAS DE NEGÓCIO DO MVP
+
+1. OBJETIVO
+
+O Smartpicker é um sistema de preparação de pedidos omnicanal.
+Junta pedidos de q-commerce e pedidos de e-commerce/domicílio,
+organizando o trabalho dos pickers de acordo com a urgência,
+o canal e a hora limite.
+
+
+2. TIPOS DE UTILIZADOR
+
+Admin
+- Tem permissões administrativas completas.
+- Gere utilizadores e configurações gerais.
+- Pode autorizar um picker a assumir temporariamente a responsabilidade do turno.
+- Vê os pickers disponíveis.
+- Escolhe quem fica responsável pelo q-commerce.
+- Pode alterar o responsável durante o turno.
+- Pode reatribuir trabalho quando necessário.
+- Acompanha o estado dos pedidos e das missões.
+
+Responsável de turno
+- É um picker que recebe temporariamente poderes operacionais na ausência do admin.
+- A substituição deve ser autorizada antecipadamente por um admin.
+- Pode organizar os pickers, escolher o responsável pelo q-commerce e reatribuir
+  trabalho durante o período da substituição.
+- Não recebe permissões administrativas completas, como gerir utilizadores ou
+  alterar configurações gerais.
+- A substituição tem uma data e hora de início e uma data e hora de fim.
+- Enquanto a data e hora de fim estiver vazia, a substituição está ativa.
+
+Picker
+- Pode estar atribuído ao q-commerce, aos domicílios ou sem canal.
+- Vê o trabalho que lhe foi atribuído.
+- Pode iniciar, pausar, retomar e concluir uma missão.
+
+O papel do utilizador e o canal de trabalho são conceitos diferentes.
+Um picker responsável pelo q-commerce continua a ter o papel de picker.
+Um picker responsável pelo turno também continua a ter o papel de picker;
+a responsabilidade de turno é uma atribuição temporária separada.
+
+
+3. Q-COMMERCE
+
+- Existe um picker principal responsável pelo q-commerce durante o turno.
+- O admin ou o responsável de turno escolhe esse responsável.
+- Em situações críticas, podem existir pickers de apoio ao q-commerce.
+- Cada pedido tem um SLA e uma hora limite calculada a partir da hora de entrada
+  e do número de produtos diferentes.
+- O picker responsável prepara o pedido completo, mesmo que tenha produtos
+  de setores diferentes.
+- Os produtos são apresentados por ordem de localização.
+- Os pedidos aguardam numa fila ordenada pela hora limite.
+- Uma missão já iniciada não é interrompida automaticamente.
+- Se o responsável estiver ocupado, o novo pedido fica inicialmente na fila.
+- Quando a situação se torna crítica, o sistema pode alertar um picker que
+  esteja a preparar domicílios cuja entrega não aconteça nas próximas duas horas.
+- O picker alertado pode aceitar ou rejeitar o pedido q-commerce; o trabalho
+  que está a realizar não é interrompido automaticamente.
+- O admin ou o responsável de turno pode reatribuir um pedido manualmente.
+- Se não existir responsável pelo q-commerce, o sistema deve avisar o admin
+  ou o responsável de turno ativo.
+- Quando um produto não tem stock, é procurada uma substituição. Se não existir
+  uma substituição adequada, o produto não segue no pedido.
+
+Propostas ainda por confirmar:
+- Cálculo do SLA: 10 minutos base + 2 minutos por produto diferente.
+  A alternativa inicialmente considerada é 5 minutos por produto.
+- Considerar a situação crítica quando não existe um picker q-commerce
+  disponível, existem pelo menos dois pedidos em espera ou algum pedido está
+  próximo da hora limite.
+- Definir exatamente quantos minutos antes do limite devem originar o alerta.
+
+
+4. E-COMMERCE / DOMICÍLIOS
+
+- Existem três janelas de entrega: 10:30-13:00, 13:00-17:00 e 17:00-21:30.
+- Cada pedido pertence a uma destas janelas e a uma rota de entrega.
+- A hora limite de picking é calculada em relação à saída da rota.
+- Os pedidos podem ser divididos em missões por setor.
+- Os pickers podem recolher lotes com vários pedidos.
+- Para o MVP, um lote pode conter até quatro pedidos compatíveis.
+- Os pedidos de um lote devem pertencer à mesma janela de entrega.
+- O pedido global fica pronto quando todas as missões estiverem concluídas.
+- Depois do picking, as caixas são colocadas em espaços próprios conforme o
+  ambiente de conservação: normal, fresco ou congelado.
+- Antes da saída da rota, as caixas dos diferentes ambientes são reunidas para
+  formar cada pedido completo.
+- Quando não existe stock, só é feita uma substituição se o cliente a tiver
+  autorizado. Caso contrário, o produto não segue no pedido.
+
+Proposta ainda por confirmar:
+- O picking deve estar concluído 30 minutos antes da saída da rota.
+
+
+5. PRIORIDADE
+
+- Q-commerce e domicílios podem aparecer na mesma fila de trabalho.
+- A prioridade principal é a hora limite mais próxima.
+- Um pedido de domicílio próximo do limite pode passar à frente de um
+  pedido q-commerce mais recente.
+- O canal deve estar visualmente identificado no dashboard.
+
+
+6. ESTADOS INICIAIS
+
+Pedido global
+- recebido
+- em_preparacao
+- pronto
+- com_problema
+- cancelado
+
+Missão de picking
+- pendente
+- em_progresso
+- em_pausa
+- concluida
+- com_problema
+
+
+7. INFORMAÇÃO A REPRESENTAR NA BASE DE DADOS
+
+Utilizador
+- Papel: admin ou picker.
+- Canal atribuído: q-commerce, domicílio ou nenhum.
+- Estado de disponibilidade.
+
+Atribuição de responsável de turno
+- Picker que assume a responsabilidade.
+- Admin que autorizou a atribuição.
+- Data e hora de início.
+- Data e hora de fim; fica vazia enquanto a atribuição estiver ativa.
+
+Pedido global
+- Canal: q-commerce ou domicílio.
+- Data e hora de entrada.
+- SLA, quando for q-commerce.
+- Janela de entrega, quando for domicílio.
+- Rota e respetiva hora de saída, quando for domicílio.
+- Hora limite.
+- Autorização do cliente para substituições.
+- Estado geral.
+
+Missão de picking
+- Pedido global ao qual pertence.
+- Setor, quando aplicável.
+- Picker responsável.
+- Estado.
+- Hora limite.
+
+
+8. PRÓXIMOS PASSOS
+
+1. Confirmar as decisões que ainda estão em aberto.
+2. Representar no pedido o SLA, a janela de entrega, a saída da rota e a
+   autorização para substituições.
+3. Confirmar no DataGrip que os dois tipos de pedido podem ser representados.
+4. Criar a funcionalidade para atribuir e terminar a responsabilidade de turno.
+5. Criar a funcionalidade do admin ou responsável de turno para escolher o
+   responsável pelo q-commerce.
+6. Adaptar a criação de pedidos às regras de cada canal.
+7. Construir a fila de trabalho ordenada pela hora limite.
+8. Completar o fluxo de picking e o estado final do pedido global.
+
+
+9. FORA DO MVP
+
+- Integração real com Glovo ou Uber Eats.
+- Integração com ERP ou WMS externo.
+- Otimização avançada de rotas.
+- Funcionamento offline.
+- Vários armazéns ou lojas.
+- Previsões e estatísticas avançadas.
+- Interrupção automática de missões já iniciadas.

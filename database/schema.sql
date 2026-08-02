@@ -16,23 +16,43 @@ SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
 
---
--- Name: public; Type: SCHEMA; Schema: -; Owner: -
---
-
-CREATE SCHEMA public;
-
-
---
--- Name: SCHEMA public; Type: COMMENT; Schema: -; Owner: -
---
-
-COMMENT ON SCHEMA public IS 'standard public schema';
-
-
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: atribuicoes_turno; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.atribuicoes_turno (
+    id integer NOT NULL,
+    picker_id integer NOT NULL,
+    inicio timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    fim timestamp without time zone,
+    atribuido_por_id integer NOT NULL,
+    CONSTRAINT atribuicoes_turno_check CHECK (((fim IS NULL) OR (fim > inicio)))
+);
+
+
+--
+-- Name: atribuicoes_turno_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.atribuicoes_turno_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: atribuicoes_turno_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.atribuicoes_turno_id_seq OWNED BY public.atribuicoes_turno.id;
+
 
 --
 -- Name: encomendas; Type: TABLE; Schema: public; Owner: -
@@ -140,7 +160,9 @@ CREATE TABLE public.pedidos_globais (
     id integer NOT NULL,
     nome_cliente character varying(100),
     data_pedido timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
-    status character varying(50) DEFAULT 'recebido'::character varying
+    status character varying(50) DEFAULT 'recebido'::character varying,
+    canal character varying(20) NOT NULL,
+    CONSTRAINT pedidos_globais_canal_check CHECK (((canal)::text = ANY ((ARRAY['qcommerce'::character varying, 'domicilio'::character varying])::text[])))
 );
 
 
@@ -205,7 +227,11 @@ CREATE TABLE public.utilizadores (
     id integer NOT NULL,
     nome character varying(100),
     email character varying(100),
-    password_hash character varying(255)
+    password_hash character varying(255),
+    papel character varying(20) NOT NULL,
+    canal_atribuido character varying(20),
+    CONSTRAINT utilizadores_canal_atribuido_check CHECK (((canal_atribuido)::text = ANY ((ARRAY['domicilio'::character varying, 'qcommerce'::character varying])::text[]))),
+    CONSTRAINT utilizadores_papel_check CHECK (((papel)::text = ANY ((ARRAY['admin'::character varying, 'picker'::character varying])::text[])))
 );
 
 
@@ -227,6 +253,13 @@ CREATE SEQUENCE public.utilizadores_id_seq
 --
 
 ALTER SEQUENCE public.utilizadores_id_seq OWNED BY public.utilizadores.id;
+
+
+--
+-- Name: atribuicoes_turno id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.atribuicoes_turno ALTER COLUMN id SET DEFAULT nextval('public.atribuicoes_turno_id_seq'::regclass);
 
 
 --
@@ -269,6 +302,14 @@ ALTER TABLE ONLY public.produtos ALTER COLUMN id SET DEFAULT nextval('public.pro
 --
 
 ALTER TABLE ONLY public.utilizadores ALTER COLUMN id SET DEFAULT nextval('public.utilizadores_id_seq'::regclass);
+
+
+--
+-- Name: atribuicoes_turno atribuicoes_turno_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.atribuicoes_turno
+    ADD CONSTRAINT atribuicoes_turno_pkey PRIMARY KEY (id);
 
 
 --
@@ -333,6 +374,22 @@ ALTER TABLE ONLY public.utilizadores
 
 ALTER TABLE ONLY public.utilizadores
     ADD CONSTRAINT utilizadores_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: atribuicoes_turno atribuicoes_turno_atribuido_por_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.atribuicoes_turno
+    ADD CONSTRAINT atribuicoes_turno_atribuido_por_id_fkey FOREIGN KEY (atribuido_por_id) REFERENCES public.utilizadores(id);
+
+
+--
+-- Name: atribuicoes_turno atribuicoes_turno_picker_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.atribuicoes_turno
+    ADD CONSTRAINT atribuicoes_turno_picker_id_fkey FOREIGN KEY (picker_id) REFERENCES public.utilizadores(id);
 
 
 --
