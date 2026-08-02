@@ -60,12 +60,14 @@ app.post('/api/lotes/:tipo/reclamar', async (req, res) =>{
     //const idEncomenda = req.params.id;
     const tipoLote = req.params.tipo;
     const idPicker = 1; // Ainda n existe picker por isso o id default e 1
+    const limiteLote = tipoLote === 'qcommerce' ? 1 : 4;
+
     console.log(`Recebi um pedido para reclamar lote do tipo ${tipoLote}`);
 
     try{
         //console.log(`Recebi um pedido para reclamar lote do tipo ${tipoLote}`);
         //checar se picker tem trbalaho
-        const checkQ = `Select count(*) from encomendas where picker_id = $1 and status = 'em_progresso'`;
+        const checkQ = `Select count(*) from encomendas where picker_id = $1 and status in ('em_progresso', 'em_pausa')`;
         const checkResult = await pool.query(checkQ, [idPicker]);
 
         console.log(`Recebi um pedido para reclamar lote do tipo ${tipoLote}`);
@@ -84,11 +86,14 @@ app.post('/api/lotes/:tipo/reclamar', async (req, res) =>{
         WHERE id in (
             Select id from encomendas 
             where tipo_encomenda = $2 and status = 'pendente'
-            limit 5 
+            order by hora_limite asc nulls last
+            limit $3
+            for update skip locked
             )
+            and status = 'pendente'
             returning id`;
 
-        const resultado = await pool.query(query, [idPicker, tipoLote]);
+        const resultado = await pool.query(query, [idPicker, tipoLote, limiteLote]);
 
         if(resultado.rowCount === 0){
             //se nenhuma linha foi afetada então alguem puxou antes
@@ -229,6 +234,18 @@ app.post('/api/pedidos-globais', async(req, res) => {
             });
         }
 
+        const temItemInvalido = itens.some(item => !item || !Number.isInteger(item.produto_id) 
+                                            || item.produto_id <= 0 || !Number.isInteger(item.quant) 
+                                            || item.quant <= 0
+                                        );
+        if(temItemInvalido){
+            return res.status(400).json({
+                sucesso: false,
+                mensagem:'Cada item deve ter produto_id e quantidade como inteiros positivos'
+            });
+        }
+
+                                
         if (typeof permite_substituicao !== 'boolean'){
             return res.status(400).json({
                 sucesso: false,
@@ -236,7 +253,9 @@ app.post('/api/pedidos-globais', async(req, res) => {
             });
         }
         
-        const numProdDiferentes = new Set(itens.map(item => item.produto_id)).size;
+        //const numProdDiferentes = new Set(itens.map(item => item.produto_id)).size;
+        const produtoIds = [...new Set(itens.map(item => item.produto_id))];
+        const numProdDiferentes = produtoIds.length;
         const prazoMin = Math.max(15, 10 + 2 * numProdDiferentes);
         let hora_limite = null;
         
@@ -250,6 +269,16 @@ app.post('/api/pedidos-globais', async(req, res) => {
         client = await pool.connect();
         await client.query('BEGIN');
 
+        const verificarProd= `select id from produtos where id = any($1::int[])`;
+        const resvertificaprod = await client.query(verificarProd, [produtoIds]);
+
+        if(resvertificaprod.rowCount !== produtoIds.length){
+            await client.query('ROLLBACK');
+            return res.status(400).json({
+                sucesso:false,
+                mensagem: 'Um ou mais produtos não existem'
+            });
+        }
 
         const pedidoQ = `
         INSERT INTO pedidos_globais (nome_cliente, 
