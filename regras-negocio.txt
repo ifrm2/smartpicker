@@ -48,8 +48,14 @@ a responsabilidade de turno é uma atribuição temporária separada.
 - Em situações críticas, podem existir pickers de apoio ao q-commerce.
 - Cada pedido tem um SLA e uma hora limite calculada a partir da hora de entrada
   e do número de produtos diferentes.
+- O SLA é calculado através da fórmula:
+  máximo entre 15 minutos e (10 minutos base + 2 minutos por produto diferente).
+- Produtos iguais com várias unidades contam como um único produto diferente
+  para o cálculo do SLA.
 - O picker responsável prepara o pedido completo, mesmo que tenha produtos
   de setores diferentes.
+- Cada pedido q-commerce origina uma única missão com todos os seus produtos.
+- O picker reclama apenas um pedido q-commerce de cada vez.
 - Os produtos são apresentados por ordem de localização.
 - Os pedidos aguardam numa fila ordenada pela hora limite.
 - Uma missão já iniciada não é interrompida automaticamente.
@@ -65,8 +71,6 @@ a responsabilidade de turno é uma atribuição temporária separada.
   uma substituição adequada, o produto não segue no pedido.
 
 Propostas ainda por confirmar:
-- Cálculo do SLA: 10 minutos base + 2 minutos por produto diferente.
-  A alternativa inicialmente considerada é 5 minutos por produto.
 - Considerar a situação crítica quando não existe um picker q-commerce
   disponível, existem pelo menos dois pedidos em espera ou algum pedido está
   próximo da hora limite.
@@ -76,8 +80,14 @@ Propostas ainda por confirmar:
 4. E-COMMERCE / DOMICÍLIOS
 
 - Existem três janelas de entrega: 10:30-13:00, 13:00-17:00 e 17:00-21:30.
-- Cada pedido pertence a uma destas janelas e a uma rota de entrega.
-- A hora limite de picking é calculada em relação à saída da rota.
+- Cada pedido escolhe uma data e uma janela de entrega no momento da criação.
+- A rota é atribuída posteriormente pelo admin ou responsável de turno.
+- Cada rota pertence a uma janela de entrega e pode conter vários pedidos.
+- O admin ou responsável de turno define a data e hora de saída da rota.
+- A hora limite de picking corresponde a 30 minutos antes da saída da rota.
+- Esses 30 minutos não representam o tempo de picking. São uma margem para
+  reunir as caixas dos vários ambientes, verificar os pedidos, carregar e
+  libertar a rota.
 - Os pedidos podem ser divididos em missões por setor.
 - Os pickers podem recolher lotes com vários pedidos.
 - Para o MVP, um lote pode conter até quatro pedidos compatíveis.
@@ -89,9 +99,10 @@ Propostas ainda por confirmar:
   formar cada pedido completo.
 - Quando não existe stock, só é feita uma substituição se o cliente a tiver
   autorizado. Caso contrário, o produto não segue no pedido.
-
-Proposta ainda por confirmar:
-- O picking deve estar concluído 30 minutos antes da saída da rota.
+- Enquanto ainda não tiver rota, cada missão do pedido fica no estado
+  aguarda_rota e não aparece na fila de picking.
+- Quando a rota é atribuída, a hora limite é calculada e as missões passam para
+  o estado pendente.
 
 
 5. PRIORIDADE
@@ -113,6 +124,7 @@ Pedido global
 - cancelado
 
 Missão de picking
+- aguarda_rota
 - pendente
 - em_progresso
 - em_pausa
@@ -136,12 +148,23 @@ Atribuição de responsável de turno
 Pedido global
 - Canal: q-commerce ou domicílio.
 - Data e hora de entrada.
-- SLA, quando for q-commerce.
-- Janela de entrega, quando for domicílio.
-- Rota e respetiva hora de saída, quando for domicílio.
+- SLA calculado, quando for q-commerce.
+- Data e janela de entrega, quando for domicílio.
+- Rota atribuída, quando for domicílio e a rota já estiver planeada.
 - Hora limite.
 - Autorização do cliente para substituições.
 - Estado geral.
+
+Janela de entrega
+- Nome único: manhã, tarde ou noite.
+- Hora de início e hora de fim.
+- Estado ativo ou inativo.
+
+Rota
+- Janela de entrega à qual pertence.
+- Data e hora de saída.
+- Estado: planeada, em_preparacao, em_rota, concluida ou cancelada.
+- Vários pedidos podem pertencer à mesma rota.
 
 Missão de picking
 - Pedido global ao qual pertence.
@@ -153,19 +176,32 @@ Missão de picking
 
 8. PRÓXIMOS PASSOS
 
-1. Confirmar as decisões que ainda estão em aberto.
-2. Representar no pedido o SLA, a janela de entrega, a saída da rota e a
-   autorização para substituições.
-3. Confirmar no DataGrip que os dois tipos de pedido podem ser representados.
+1. Validar os produtos antes de criar o pedido e devolver um erro 400 claro
+   quando algum produto ou quantidade for inválido.
+2. Alterar a reclamação de q-commerce para puxar apenas um pedido de cada vez,
+   ordenado pela hora limite.
+3. Criar a funcionalidade para atribuir uma rota a pedidos de domicílio,
+   calcular a hora limite e libertar as missões para picking.
 4. Criar a funcionalidade para atribuir e terminar a responsabilidade de turno.
 5. Criar a funcionalidade do admin ou responsável de turno para escolher o
    responsável pelo q-commerce.
-6. Adaptar a criação de pedidos às regras de cada canal.
-7. Construir a fila de trabalho ordenada pela hora limite.
+6. Construir a fila de trabalho unificada e ordenada pela hora limite.
+7. Representar a consolidação das caixas por ambiente.
 8. Completar o fluxo de picking e o estado final do pedido global.
 
 
-9. FORA DO MVP
+9. COMPORTAMENTO TÉCNICO VALIDADO
+
+- A criação de um pedido, das respetivas missões e dos seus itens acontece
+  dentro de uma transação.
+- Se qualquer inserção falhar, é executado ROLLBACK e não ficam pedidos ou
+  missões incompletos na base de dados.
+- A criação de um pedido q-commerce com vários produtos foi testada com sucesso.
+- O cálculo do prazo mínimo de 15 minutos foi confirmado na base de dados.
+- O ROLLBACK foi testado com um produto inexistente e não deixou registos parciais.
+
+
+10. FORA DO MVP
 
 - Integração real com Glovo ou Uber Eats.
 - Integração com ERP ou WMS externo.

@@ -121,6 +121,40 @@ ALTER SEQUENCE public.itens_encomenda_id_seq OWNED BY public.itens_encomenda.id;
 
 
 --
+-- Name: janelas_entrega; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.janelas_entrega (
+    id integer NOT NULL,
+    nome character varying(20) NOT NULL,
+    hora_inicio time without time zone NOT NULL,
+    hora_fim time without time zone NOT NULL,
+    ativa boolean DEFAULT true NOT NULL,
+    CONSTRAINT janelas_entrega_horarios_check CHECK ((hora_fim > hora_inicio))
+);
+
+
+--
+-- Name: janelas_entrega_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.janelas_entrega_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: janelas_entrega_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.janelas_entrega_id_seq OWNED BY public.janelas_entrega.id;
+
+
+--
 -- Name: localizacoes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -164,6 +198,9 @@ CREATE TABLE public.pedidos_globais (
     canal character varying(20) NOT NULL,
     permite_subtituicao boolean DEFAULT false NOT NULL,
     hora_limite timestamp without time zone,
+    data_entrega date,
+    janela_entrega_id integer,
+    rota_id integer,
     CONSTRAINT pedidos_globais_canal_check CHECK (((canal)::text = ANY ((ARRAY['qcommerce'::character varying, 'domicilio'::character varying])::text[])))
 );
 
@@ -219,6 +256,39 @@ CREATE SEQUENCE public.produtos_id_seq
 --
 
 ALTER SEQUENCE public.produtos_id_seq OWNED BY public.produtos.id;
+
+
+--
+-- Name: rotas; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.rotas (
+    id integer NOT NULL,
+    janela_entrega_id integer NOT NULL,
+    hora_saida timestamp without time zone NOT NULL,
+    status character varying(20) DEFAULT 'planeada'::character varying NOT NULL,
+    CONSTRAINT rotas_status_check CHECK (((status)::text = ANY ((ARRAY['planeada'::character varying, 'em_preparacao'::character varying, 'em_rota'::character varying, 'concluida'::character varying, 'cancelada'::character varying])::text[])))
+);
+
+
+--
+-- Name: rotas_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.rotas_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: rotas_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.rotas_id_seq OWNED BY public.rotas.id;
 
 
 --
@@ -279,6 +349,13 @@ ALTER TABLE ONLY public.itens_encomenda ALTER COLUMN id SET DEFAULT nextval('pub
 
 
 --
+-- Name: janelas_entrega id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.janelas_entrega ALTER COLUMN id SET DEFAULT nextval('public.janelas_entrega_id_seq'::regclass);
+
+
+--
 -- Name: localizacoes id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -297,6 +374,13 @@ ALTER TABLE ONLY public.pedidos_globais ALTER COLUMN id SET DEFAULT nextval('pub
 --
 
 ALTER TABLE ONLY public.produtos ALTER COLUMN id SET DEFAULT nextval('public.produtos_id_seq'::regclass);
+
+
+--
+-- Name: rotas id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rotas ALTER COLUMN id SET DEFAULT nextval('public.rotas_id_seq'::regclass);
 
 
 --
@@ -331,6 +415,22 @@ ALTER TABLE ONLY public.itens_encomenda
 
 
 --
+-- Name: janelas_entrega janelas_entrega_nome_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.janelas_entrega
+    ADD CONSTRAINT janelas_entrega_nome_unique UNIQUE (nome);
+
+
+--
+-- Name: janelas_entrega janelas_entrega_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.janelas_entrega
+    ADD CONSTRAINT janelas_entrega_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: localizacoes localizacoes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -360,6 +460,14 @@ ALTER TABLE ONLY public.produtos
 
 ALTER TABLE ONLY public.produtos
     ADD CONSTRAINT produtos_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: rotas rotas_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rotas
+    ADD CONSTRAINT rotas_pkey PRIMARY KEY (id);
 
 
 --
@@ -432,6 +540,30 @@ ALTER TABLE ONLY public.itens_encomenda
 
 ALTER TABLE ONLY public.localizacoes
     ADD CONSTRAINT localizacoes_produto_id_fkey FOREIGN KEY (produto_id) REFERENCES public.produtos(id);
+
+
+--
+-- Name: pedidos_globais pedidos_globais_janela_entrega_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pedidos_globais
+    ADD CONSTRAINT pedidos_globais_janela_entrega_id_fkey FOREIGN KEY (janela_entrega_id) REFERENCES public.janelas_entrega(id);
+
+
+--
+-- Name: pedidos_globais pedidos_globais_rota_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pedidos_globais
+    ADD CONSTRAINT pedidos_globais_rota_id_fkey FOREIGN KEY (rota_id) REFERENCES public.rotas(id);
+
+
+--
+-- Name: rotas rotas_janela_entrega_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.rotas
+    ADD CONSTRAINT rotas_janela_entrega_id_fkey FOREIGN KEY (janela_entrega_id) REFERENCES public.janelas_entrega(id);
 
 
 --

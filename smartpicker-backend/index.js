@@ -154,9 +154,9 @@ app.get('/api/encomendas/minhas/:pickerId', async(req, res) =>{
     const idPicker = req.params.pickerId;
     try{
         const query = `
-        SELECT tipo_encomenda, COUNT(id) as total_caixas
+        SELECT tipo_encomenda, MIN(hora_limite) AS hora_limite, COUNT(id) AS total_caixas
         FROM encomendas 
-        WHERE picker_id = $1 AND status IN ('em_progresso', 'em_pausa')
+        WHERE picker_id = $1 AND status IN ('em_progresso', 'em_pausa') 
         GROUP BY tipo_encomenda`;   
 
          const { rows } = await pool.query(query,[idPicker]);
@@ -202,20 +202,106 @@ app.post('/api/lotes/:tipo/retomar', async(req, res) => {
 })
 
 app.post('/api/pedidos-globais', async(req, res) => {
-    const { nome_cliente, itens } = req.body;
+    const { nome_cliente, itens, canal, 
+        permite_substituicao = false, data_entrega, 
+        janela_entrega_id } = req.body;
+
+        
+
+        if(canal !== 'domicilio' && canal !== 'qcommerce'){
+            return res.status(400).json({
+                sucesso: false,
+                mensagem: 'Canal Invalido'
+            });
+        }
+
+        if(canal === 'domicilio' && (!data_entrega || !janela_entrega_id)){
+            return res.status(400).json({
+                sucesso: false,
+                mensagem: 'data e janela de entrefa sao obrigatorios para domciilios'
+            });
+        }
+
+        if(!nome_cliente || !Array.isArray(itens) || itens.length === 0){
+            return res.status(400).json({
+                sucesso: false,
+                mensagem: 'nome do cliente ou itens invalidos'
+            });
+        }
+
+        if (typeof permite_substituicao !== 'boolean'){
+            return res.status(400).json({
+                sucesso: false,
+                mensagem: 'A preferência de substituição deve ser verdadeira ou falsa'
+            });
+        }
+        
+        const numProdDiferentes = new Set(itens.map(item => item.produto_id)).size;
+        const prazoMin = Math.max(15, 10 + 2 * numProdDiferentes);
+        let hora_limite = null;
+        
+        if(canal === 'qcommerce'){
+            hora_limite = new Date(Date.now() + prazoMin * 60 * 1000);  
+        }
+
+    let client;
 
     try{
-        const pedidoQ = `
-        INSERT INTO pedidos_globais (nome_cliente)
-        VALUES ($1) RETURNING id`;
+        client = await pool.connect();
+        await client.query('BEGIN');
 
-        const resPed = await pool.query(pedidoQ, [nome_cliente]);
+
+        const pedidoQ = `
+        INSERT INTO pedidos_globais (nome_cliente, 
+                                    canal, 
+                                    permite_subtituicao, 
+                                    data_entrega, 
+                                    janela_entrega_id, 
+                                    hora_limite)
+        VALUES ($1, $2, $3, $4, $5, $6) 
+        RETURNING id;`
+
+        const resPed = await client.query(pedidoQ, [nome_cliente, 
+                                                  canal, 
+                                                  permite_substituicao,
+                                                  data_entrega ?? null, 
+                                                  janela_entrega_id ?? null,
+                                                  hora_limite
+                                                ]);
+
         const pedidoGlobalID = resPed.rows[0].id;
+
+        if(canal === 'qcommerce'){
+            const missaoQCommerce = `
+                INSERT INTO encomendas (tipo_encomenda, 
+                                        status, 
+                                        pedido_global_id,
+                                        hora_limite)
+                VALUES ('qcommerce', 'pendente', $1, $2)
+                RETURNING id;
+            `;
+
+            const resMissaoQCommerce = await client.query(missaoQCommerce, [pedidoGlobalID, hora_limite]);
+            const missaoID = resMissaoQCommerce.rows[0].id;
+
+            for(let item of itens){
+                const itemQ = `INSERT INTO itens_encomenda (encomenda_id, produto_id, quantidade)
+                                VALUES ($1, $2, $3)`;
+                await client.query(itemQ, [missaoID, item.produto_id, item.quant]);
+            }
+            await client.query('COMMIT');
+            return res.status(201).json({
+                sucesso: true,
+                mensagem: 'foi criado um pedido no canal qcommerce',
+                pedido_id: pedidoGlobalID,
+                hora_limite
+            });
+        }
 
         let missaoporsetor = {};
 
         for(let item of itens){
-            const resProduto = await pool.query('SELECT setor FROM produtos WHERE id = $1', [item.produto_id]);
+            const resProduto = await client.query('SELECT setor FROM produtos WHERE id = $1', [item.produto_id]);
             const setor = resProduto.rows[0].setor;
 
             if(!missaoporsetor[setor]){
@@ -226,24 +312,33 @@ app.post('/api/pedidos-globais', async(req, res) => {
         }
         for(const [setor, listaProd] of Object.entries(missaoporsetor)){
             const missonQ = `INSERT INTO encomendas (tipo_encomenda, status, pedido_global_id, hora_limite)
-                            VALUES ($1, 'pendente', $2, NOW() + INTERVAL '2 hours') RETURNING id`;
+                            VALUES ($1, 'aguarda_rota', $2, NULL) RETURNING id`;
 
-            const resMissao = await pool.query(missonQ, [setor, pedidoGlobalID]);
+            const resMissao = await client.query(missonQ, [setor, pedidoGlobalID]);
             const missoaID = resMissao.rows[0].id;
 
             for(let prod of listaProd){
-                await pool.query('INSERT INTO itens_encomenda (encomenda_id, produto_id, quantidade) VALUES ($1, $2, $3)', 
+                await client.query('INSERT INTO itens_encomenda (encomenda_id, produto_id, quantidade) VALUES ($1, $2, $3)', 
                     [missoaID, prod.produto_id, prod.quant]);
             }
         }
+        await client.query('COMMIT');
         res.json({
             sucesso: true,
             mensagem: `pedido de ${nome_cliente} processado! Criadas missoes para: ${Object.keys(missaoporsetor).join(' , ')}`
         });
 
     }catch(erro){
+        if(client){
+            await client.query('ROLLBACK');
+        }
         console.error("Errp ao processar pedido: ", erro);
         res.status(500).json({erro: "erro interno no servidor"});
+    }
+    finally{
+        if(client){
+            client.release();
+        }
     }
 });
 
