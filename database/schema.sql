@@ -162,6 +162,8 @@ CREATE TABLE public.pedidos_globais (
     data_pedido timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     status character varying(50) DEFAULT 'recebido'::character varying,
     canal character varying(20) NOT NULL,
+    permite_subtituicao boolean DEFAULT false NOT NULL,
+    hora_limite timestamp without time zone,
     CONSTRAINT pedidos_globais_canal_check CHECK (((canal)::text = ANY ((ARRAY['qcommerce'::character varying, 'domicilio'::character varying])::text[])))
 );
 
