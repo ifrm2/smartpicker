@@ -16,8 +16,8 @@ const pool = new Pool({
     port: 5432,
 });
 
-app.get('/api/encomendas/pendentes', async (req, res) =>{
-    try{
+app.get('/api/encomendas/pendentes', async (req, res) => {
+    try {
         const query = `
         SELECT 
             e.tipo_encomenda, 
@@ -31,14 +31,14 @@ app.get('/api/encomendas/pendentes', async (req, res) =>{
 
         const resultado = await pool.query(query);
         res.json(resultado.rows);
-    }catch(erro){
+    } catch (erro) {
         console.error(erro);
-        res.status(500).json({erro: "Erro ao ligar a base de dados"});
+        res.status(500).json({ erro: "Erro ao ligar a base de dados" });
     }
 })
 
-app.post('/api/encomendas/:id/pausar', async(req, res) => {
-    const id = req.params.id;  
+app.post('/api/encomendas/:id/pausar', async (req, res) => {
+    const id = req.params.id;
 
     try {
         const query = `
@@ -46,17 +46,17 @@ app.post('/api/encomendas/:id/pausar', async(req, res) => {
             SET status = 'em_pausa' 
             WHERE id = $1`;
 
-            await pool.query(query, [id]);
-            res.json({ sucesso: true, mensagem:`Encomenda ${id} colocado em pendente` });
+        await pool.query(query, [id]);
+        res.json({ sucesso: true, mensagem: `Encomenda ${id} colocado em pendente` });
 
     } catch (erro) {
         console.error(erro);
-        res.status(500).json({erro: "Erro ao colocar encomenda em pausa"});
+        res.status(500).json({ erro: "Erro ao colocar encomenda em pausa" });
     }
 });
 
 //Reclamar uma encomenda (Puxar)
-app.post('/api/lotes/:tipo/reclamar', async (req, res) =>{
+app.post('/api/lotes/:tipo/reclamar', async (req, res) => {
     //const idEncomenda = req.params.id;
     const tipoLote = req.params.tipo;
     const idPicker = 1; // Ainda n existe picker por isso o id default e 1
@@ -64,7 +64,7 @@ app.post('/api/lotes/:tipo/reclamar', async (req, res) =>{
 
     console.log(`Recebi um pedido para reclamar lote do tipo ${tipoLote}`);
 
-    try{
+    try {
         //console.log(`Recebi um pedido para reclamar lote do tipo ${tipoLote}`);
         //checar se picker tem trbalaho
         const checkQ = `Select count(*) from encomendas where picker_id = $1 and status in ('em_progresso', 'em_pausa')`;
@@ -72,7 +72,7 @@ app.post('/api/lotes/:tipo/reclamar', async (req, res) =>{
 
         console.log(`Recebi um pedido para reclamar lote do tipo ${tipoLote}`);
 
-        if(parseInt(checkResult.rows[0].count) > 0){
+        if (parseInt(checkResult.rows[0].count) > 0) {
             return res.status(403).json({
                 sucesso: false,
                 mensagem: "erro o utilizador ja tem trbalaho!"
@@ -95,43 +95,95 @@ app.post('/api/lotes/:tipo/reclamar', async (req, res) =>{
 
         const resultado = await pool.query(query, [idPicker, tipoLote, limiteLote]);
 
-        if(resultado.rowCount === 0){
+        if (resultado.rowCount === 0) {
             //se nenhuma linha foi afetada então alguem puxou antes
-            return res.status(409).json({sucesso: false, mensagem: "Já nao ha missoes para este setor"});
+            return res.status(409).json({ sucesso: false, mensagem: "Já nao ha missoes para este setor" });
         }
         //SUCESSO
-        res.json({sucesso: true, mensgaem: "Encomenda reclamada com sucesso"});
-    }catch (erro){
+        res.json({ sucesso: true, mensgaem: "Encomenda reclamada com sucesso" });
+    } catch (erro) {
         console.error(erro);
-        res.status(500).json({erro: "ERRO ao reclamar encomenda."});
+        res.status(500).json({ erro: "ERRO ao reclamar encomenda." });
     }
 });
 
 
-app.post('/api/encomendas/:id/terminar', async(req, res) => {
+app.post('/api/encomendas/:id/terminar', async (req, res) => {
     const idEnc = req.params.id;
     const idPicker = 1;
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
 
-    try{
         const query = `
         UPDATE encomendas 
         SET status = 'concluida' 
-        WHERE id = $1 AND picker_id = $2`;
+        WHERE id = $1 AND picker_id = $2
+        RETURNING pedido_global_id`;
 
-        await pool.query(query, [idEnc, idPicker]);
-        res.json({sucesso: true, mensagem: "Encomenda conluida com sucesso! BOM TRABALHO PICKER: " + idPicker });
-    } catch (erro){
+        const resquery = await client.query(query, [idEnc, idPicker]);
+        if (resquery.rowCount === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({
+                sucesso: false,
+                mensagem: 'encomenda nao existe neste picker'
+            });
+        }
+
+        const pedido = resquery.rows[0].pedido_global_id;
+
+        const queryPendentes = `
+                    SELECT COUNT(*) AS total_pendentes
+                    FROM encomendas
+                    WHERE pedido_global_id = $1
+                    AND status <> 'concluida';
+            `
+
+        const resultadoPendentes = await client.query(queryPendentes, [pedido]);
+
+        const totalPendentes = parseInt(resultadoPendentes.rows[0].total_pendentes, 10);
+
+        let pedidoPronto = false;
+
+        if (totalPendentes === 0) {
+            const queryAtualizarPedido = `
+        UPDATE pedidos_globais
+        SET status = 'pronto'
+        WHERE id = $1;`;
+
+            await client.query(queryAtualizarPedido, [pedido]);
+            pedidoPronto = true;
+        }
+
+        await client.query('COMMIT');
+
+        return res.status(200).json({
+            sucesso: true,
+            mensagem: 'Encomenda concluída com sucesso',
+            pedido_global_id: pedido,
+            pedido_pronto: pedidoPronto
+        });
+
+    } catch (erro) {
+        if (client) {
+            await client.query('ROLLBACK');
+        }
         console.error(erro);
-        res.status(500).json({erro: "Erro ao temrinarn encomenda"});
+        res.status(500).json({ erro: "Erro ao temrinarn encomenda" });
+    } finally {
+        if (client) {
+            client.release();
+        }
     }
 
 });
 
 //ver encomenda puxada
-app.get('/api/encomendas/ativa', async (req, res) =>{
-    const idPicker = 1; 
-    try{
-       const query = `
+app.get('/api/encomendas/ativa', async (req, res) => {
+    const idPicker = 1;
+    try {
+        const query = `
       SELECT 
         e.id as encomenda_id,
         p.nome, 
@@ -149,34 +201,211 @@ app.get('/api/encomendas/ativa', async (req, res) =>{
 
         const resultado = await pool.query(query, [idPicker]);
         res.json(resultado.rows);
-    }catch(erro){
+    } catch (erro) {
         console.error(erro);
-        res.status(500).json({erro: "Erro ao buscar lista de picking"});
+        res.status(500).json({ erro: "Erro ao buscar lista de picking" });
     }
 })
 
-app.get('/api/encomendas/minhas/:pickerId', async(req, res) =>{
+app.get('/api/encomendas/minhas/:pickerId', async (req, res) => {
     const idPicker = req.params.pickerId;
-    try{
+    try {
         const query = `
-        SELECT tipo_encomenda, MIN(hora_limite) AS hora_limite, COUNT(id) AS total_caixas
+        SELECT tipo_encomenda, MIN(hora_limite) AS hora_limite, COUNT(id) AS total_caixas, status
         FROM encomendas 
-        WHERE picker_id = $1 AND status IN ('em_progresso', 'em_pausa') 
-        GROUP BY tipo_encomenda`;   
+        WHERE picker_id = $1 AND status IN ('em_progresso', 'em_pausa', 'atribuida') 
+        GROUP BY tipo_encomenda, status`;
 
-         const { rows } = await pool.query(query,[idPicker]);
-         res.json(rows);
+        const { rows } = await pool.query(query, [idPicker]);
+        res.json(rows);
 
-    }catch(erro){
+    } catch (erro) {
         console.error(erro);
-        res.status(500).json({erro: "erro ao carregar"});
+        res.status(500).json({ erro: "erro ao carregar" });
     }
 })
 
-app.post('/api/lotes/:tipo/retomar', async(req, res) => {
+app.post('/api/lotes/:tipo/iniciar', async (req, res) => {
+    const tipoLote = req.params.tipo;
+    const idPicker = 1; // id picker
+
+
+    try {
+
+        const queryCheck = `SELECT COUNT(*) FROM encomendas WHERE picker_id = $1 AND STATUS IN ('em_progresso', 'em_pausa')`;
+        const checkResult = await pool.query(queryCheck, [idPicker]);
+
+        console.log('Recebi um pedido para iniciar uma encomenda');
+
+        if (parseInt(checkResult.rows[0].count) > 0) {
+            return res.status(409).json({
+                sucesso: false,
+                mensagem: "erro o user ja tem trabalho!"
+            });
+        }
+
+        const query = `
+            UPDATE encomendas 
+            SET status = 'em_progresso'
+            where id = (SELECT id FROM encomendas 
+                        WHERE status = 'atribuida' AND picker_id = $1 AND tipo_encomenda = $2
+                        ORDER BY hora_limite ASC NULLS LAST
+                        LIMIT 1)
+            returning id;`
+        const resultado = await pool.query(query, [idPicker, tipoLote]);
+        if (resultado.rowCount === 0) {
+            return res.status(404).json({
+                sucesso: false,
+                mensagem: 'Nao existe nenhuma encomenda com "atribuida"'
+            });
+        }
+        res.json({
+            sucesso: true,
+            mensagem: 'missao iniciada',
+            encomenda_id: resultado.rows[0].id
+        });
+    } catch (erro) {
+        console.error(erro);
+        res.status(500).json({
+            sucesso: false,
+            mensagem: 'erro ao aceder à missao'
+        });
+    }
+});
+
+app.post('/api/pedidos-globais/:pedidoId/atribuir_rota', async (req, res) => {
+    const pedId = Number(req.params.pedidoId);
+    const rota_id = Number(req.body.rota_id);
+
+    if (!Number.isInteger(pedId) || pedId <= 0) {
+        return res.status(400).json({
+            sucesso: false,
+            mensagem: 'Id do pedido não é valido'
+        });
+    }
+
+    if (!Number.isInteger(rota_id) || rota_id <= 0) {
+        return res.status(400).json({
+            sucesso: false,
+            mensagem: 'Id da rota nao é valida'
+        });
+    }
+
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+
+        const pedidoQuey = `SELECT id, canal, janela_entrega_id, rota_id
+                            FROM pedidos_globais
+                            WHERE id = $1
+                            FOR UPDATE;`
+        const resposta = await client.query(pedidoQuey, [pedId]);
+
+        if (resposta.rowCount === 0) {
+            await client.query('ROLLBACK');
+
+            return res.status(404).json({
+                sucesso: false,
+                mensagem: 'O pedido não foi encontrado'
+            });
+        }
+
+        const pedido = resposta.rows[0];
+
+        if (pedido.canal !== 'domicilio' || pedido.rota_id !== null) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                sucesso: false,
+                mensagem: 'erroo a atruibuir rota'
+            });
+        }
+
+        const searchRot = `SELECT id, janela_entrega_id, hora_saida, status 
+                           FROM rotas
+                           WHERE id = $1;`
+        const resSearchRot = await client.query(searchRot, [rota_id]);
+
+        if (resSearchRot.rowCount === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({
+                sucesso: false,
+                mensagem: "o ID da rota nao foi encontrado"
+            });
+        }
+        const rota = resSearchRot.rows[0]
+
+        if (rota.status !== 'planeada') {
+            await client.query('ROLLBACK');
+
+            return res.status(409).json({
+                sucesso: false,
+                mensagem: "Rota nao tem estado pleaneada!"
+            });
+        }
+        if (rota.janela_entrega_id !== pedido.janela_entrega_id) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                sucesso: false,
+                mensagem: "Janela temporal do pedido não e igual ao da rota"
+            });
+        }
+
+        //calcular hora limite de preparacao
+        const horaLimite = new Date(rota.hora_saida);
+        horaLimite.setMinutes(horaLimite.getMinutes() - 30);
+
+        const queryUpdatePed = `UPDATE pedidos_globais 
+                                SET rota_id = $1, hora_limite = $2, status = 'em_preparacao'
+                                WHERE id = $3`
+
+        await client.query(queryUpdatePed, [rota_id, horaLimite, pedId]);
+
+
+        const queryUpdateEnc = `UPDATE encomendas
+                                SET status = 'pendente', hora_limite = $1
+                                WHERE pedido_global_id = $2 AND status = 'aguarda_rota'
+                                RETURNING id;`
+        const udapteenc = await client.query(queryUpdateEnc, [horaLimite, pedId]);
+        if (udapteenc.rowCount === 0) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                sucesso: false,
+                mensagem: 'Não existe pedidos a aguardar rota'
+            });
+        }
+
+        await client.query('COMMIT');
+        return res.status(200).json({
+            sucesso: true,
+            mensagem: "sucesso",
+            pedido_id: pedId,
+            rota_id,
+            hora_limite: horaLimite,
+            missoes: udapteenc.rowCount
+        });
+
+    } catch (erro) {
+        if (client) {
+            await client.query('ROLLBACK');
+        }
+        console.error(erro);
+        res.status(500).json({
+            erro: "erro interno no servidor"
+        });
+
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+
+});
+
+app.post('/api/lotes/:tipo/retomar', async (req, res) => {
     const tipoLote = req.params.tipo;
     const idPicker = 1;
-    try{
+    try {
         const query = `
         UPDATE encomendas 
         SET status = 'em_progresso' 
@@ -184,98 +413,96 @@ app.post('/api/lotes/:tipo/retomar', async(req, res) => {
             AND tipo_encomenda = $2
             AND status = 'em_pausa'
         RETURNING id`;
-        
+
         const resultado = await pool.query(query, [idPicker, tipoLote]);
 
-        if(resultado.rowCount === 0){
+        if (resultado.rowCount === 0) {
             return res.status(404).json({
-                sucesso: false, 
+                sucesso: false,
                 mensagem: 'Não existe nemnhum lote puxado'
             });
         }
         res.json({
-                sucesso: true,
-                mensagem: 'Lote retomado com sucesso!'
-            });
-    }catch(erro){
+            sucesso: true,
+            mensagem: 'Lote retomado com sucesso!',
+        });
+    } catch (erro) {
         console.error(erro);
         res.status(500).json({
-            sucesso:false,
+            sucesso: false,
             mensagem: 'erro ao retomar o lote'
         });
     }
 })
 
-app.post('/api/pedidos-globais', async(req, res) => {
-    const { nome_cliente, itens, canal, 
-        permite_substituicao = false, data_entrega, 
+app.post('/api/pedidos-globais', async (req, res) => {
+    const { nome_cliente, itens, canal,
+        permite_substituicao = false, data_entrega,
         janela_entrega_id } = req.body;
 
-        
+    if (canal !== 'domicilio' && canal !== 'qcommerce') {
+        return res.status(400).json({
+            sucesso: false,
+            mensagem: 'Canal Invalido'
+        });
+    }
 
-        if(canal !== 'domicilio' && canal !== 'qcommerce'){
-            return res.status(400).json({
-                sucesso: false,
-                mensagem: 'Canal Invalido'
-            });
-        }
+    if (canal === 'domicilio' && (!data_entrega || !janela_entrega_id)) {
+        return res.status(400).json({
+            sucesso: false,
+            mensagem: 'data e janela de entrefa sao obrigatorios para domciilios'
+        });
+    }
 
-        if(canal === 'domicilio' && (!data_entrega || !janela_entrega_id)){
-            return res.status(400).json({
-                sucesso: false,
-                mensagem: 'data e janela de entrefa sao obrigatorios para domciilios'
-            });
-        }
+    if (!nome_cliente || !Array.isArray(itens) || itens.length === 0) {
+        return res.status(400).json({
+            sucesso: false,
+            mensagem: 'nome do cliente ou itens invalidos'
+        });
+    }
 
-        if(!nome_cliente || !Array.isArray(itens) || itens.length === 0){
-            return res.status(400).json({
-                sucesso: false,
-                mensagem: 'nome do cliente ou itens invalidos'
-            });
-        }
+    const temItemInvalido = itens.some(item => !item || !Number.isInteger(item.produto_id)
+        || item.produto_id <= 0 || !Number.isInteger(item.quant)
+        || item.quant <= 0
+    );
+    if (temItemInvalido) {
+        return res.status(400).json({
+            sucesso: false,
+            mensagem: 'Cada item deve ter produto_id e quantidade como inteiros positivos'
+        });
+    }
 
-        const temItemInvalido = itens.some(item => !item || !Number.isInteger(item.produto_id) 
-                                            || item.produto_id <= 0 || !Number.isInteger(item.quant) 
-                                            || item.quant <= 0
-                                        );
-        if(temItemInvalido){
-            return res.status(400).json({
-                sucesso: false,
-                mensagem:'Cada item deve ter produto_id e quantidade como inteiros positivos'
-            });
-        }
 
-                                
-        if (typeof permite_substituicao !== 'boolean'){
-            return res.status(400).json({
-                sucesso: false,
-                mensagem: 'A preferência de substituição deve ser verdadeira ou falsa'
-            });
-        }
-        
-        //const numProdDiferentes = new Set(itens.map(item => item.produto_id)).size;
-        const produtoIds = [...new Set(itens.map(item => item.produto_id))];
-        const numProdDiferentes = produtoIds.length;
-        const prazoMin = Math.max(15, 10 + 2 * numProdDiferentes);
-        let hora_limite = null;
-        
-        if(canal === 'qcommerce'){
-            hora_limite = new Date(Date.now() + prazoMin * 60 * 1000);  
-        }
+    if (typeof permite_substituicao !== 'boolean') {
+        return res.status(400).json({
+            sucesso: false,
+            mensagem: 'A preferência de substituição deve ser verdadeira ou falsa'
+        });
+    }
+
+    //const numProdDiferentes = new Set(itens.map(item => item.produto_id)).size;
+    const produtoIds = [...new Set(itens.map(item => item.produto_id))];
+    const numProdDiferentes = produtoIds.length;
+    const prazoMin = Math.max(15, 10 + 2 * numProdDiferentes);
+    let hora_limite = null;
+
+    if (canal === 'qcommerce') {
+        hora_limite = new Date(Date.now() + prazoMin * 60 * 1000);
+    }
 
     let client;
 
-    try{
+    try {
         client = await pool.connect();
         await client.query('BEGIN');
 
-        const verificarProd= `select id from produtos where id = any($1::int[])`;
+        const verificarProd = `select id from produtos where id = any($1::int[])`;
         const resvertificaprod = await client.query(verificarProd, [produtoIds]);
 
-        if(resvertificaprod.rowCount !== produtoIds.length){
+        if (resvertificaprod.rowCount !== produtoIds.length) {
             await client.query('ROLLBACK');
             return res.status(400).json({
-                sucesso:false,
+                sucesso: false,
                 mensagem: 'Um ou mais produtos não existem'
             });
         }
@@ -290,30 +517,50 @@ app.post('/api/pedidos-globais', async(req, res) => {
         VALUES ($1, $2, $3, $4, $5, $6) 
         RETURNING id;`
 
-        const resPed = await client.query(pedidoQ, [nome_cliente, 
-                                                  canal, 
-                                                  permite_substituicao,
-                                                  data_entrega ?? null, 
-                                                  janela_entrega_id ?? null,
-                                                  hora_limite
-                                                ]);
+        const resPed = await client.query(pedidoQ, [nome_cliente,
+            canal,
+            permite_substituicao,
+            data_entrega ?? null,
+            janela_entrega_id ?? null,
+            hora_limite
+        ]);
 
         const pedidoGlobalID = resPed.rows[0].id;
 
-        if(canal === 'qcommerce'){
+        if (canal === 'qcommerce') {
+
+            const procurarPicker = `Select id 
+                                    from utilizadores 
+                                    where papel = 'picker' 
+                                        and canal_atribuido = 'qcommerce'
+                                    limit 1`;
+
+            const resProcuraPicker = await client.query(procurarPicker);
+
+            if (resProcuraPicker.rowCount === 0) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({
+                    sucesso: false,
+                    mensagem: 'Não existe nenhum picker atribuído ao q-commerce'
+                });
+            }
+            const pickerQCommerceid = resProcuraPicker.rows[0].id;
+
+
             const missaoQCommerce = `
                 INSERT INTO encomendas (tipo_encomenda, 
                                         status, 
                                         pedido_global_id,
-                                        hora_limite)
-                VALUES ('qcommerce', 'pendente', $1, $2)
+                                        hora_limite, 
+                                        picker_id)
+                VALUES ('qcommerce', 'atribuida', $1, $2, $3)
                 RETURNING id;
             `;
 
-            const resMissaoQCommerce = await client.query(missaoQCommerce, [pedidoGlobalID, hora_limite]);
+            const resMissaoQCommerce = await client.query(missaoQCommerce, [pedidoGlobalID, hora_limite, pickerQCommerceid]);
             const missaoID = resMissaoQCommerce.rows[0].id;
 
-            for(let item of itens){
+            for (let item of itens) {
                 const itemQ = `INSERT INTO itens_encomenda (encomenda_id, produto_id, quantidade)
                                 VALUES ($1, $2, $3)`;
                 await client.query(itemQ, [missaoID, item.produto_id, item.quant]);
@@ -329,25 +576,25 @@ app.post('/api/pedidos-globais', async(req, res) => {
 
         let missaoporsetor = {};
 
-        for(let item of itens){
+        for (let item of itens) {
             const resProduto = await client.query('SELECT setor FROM produtos WHERE id = $1', [item.produto_id]);
             const setor = resProduto.rows[0].setor;
 
-            if(!missaoporsetor[setor]){
+            if (!missaoporsetor[setor]) {
                 missaoporsetor[setor] = [];
-            
+
             }
             missaoporsetor[setor].push(item);
         }
-        for(const [setor, listaProd] of Object.entries(missaoporsetor)){
+        for (const [setor, listaProd] of Object.entries(missaoporsetor)) {
             const missonQ = `INSERT INTO encomendas (tipo_encomenda, status, pedido_global_id, hora_limite)
                             VALUES ($1, 'aguarda_rota', $2, NULL) RETURNING id`;
 
             const resMissao = await client.query(missonQ, [setor, pedidoGlobalID]);
             const missoaID = resMissao.rows[0].id;
 
-            for(let prod of listaProd){
-                await client.query('INSERT INTO itens_encomenda (encomenda_id, produto_id, quantidade) VALUES ($1, $2, $3)', 
+            for (let prod of listaProd) {
+                await client.query('INSERT INTO itens_encomenda (encomenda_id, produto_id, quantidade) VALUES ($1, $2, $3)',
                     [missoaID, prod.produto_id, prod.quant]);
             }
         }
@@ -357,20 +604,20 @@ app.post('/api/pedidos-globais', async(req, res) => {
             mensagem: `pedido de ${nome_cliente} processado! Criadas missoes para: ${Object.keys(missaoporsetor).join(' , ')}`
         });
 
-    }catch(erro){
-        if(client){
+    } catch (erro) {
+        if (client) {
             await client.query('ROLLBACK');
         }
         console.error("Errp ao processar pedido: ", erro);
-        res.status(500).json({erro: "erro interno no servidor"});
+        res.status(500).json({ erro: "erro interno no servidor" });
     }
-    finally{
-        if(client){
+    finally {
+        if (client) {
             client.release();
         }
     }
 });
 
-app.listen(PORT, () =>{
+app.listen(PORT, () => {
     console.log(`SUCESSO smartpicker a correr em http://localhost:${PORT}`);
 });
