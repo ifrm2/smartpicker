@@ -119,7 +119,7 @@ app.post('/api/encomendas/:id/terminar', async (req, res) => {
         const query = `
         UPDATE encomendas 
         SET status = 'concluida' 
-        WHERE id = $1 AND picker_id = $2
+        WHERE id = $1 AND picker_id = $2 AND status = 'em_progresso'
         RETURNING pedido_global_id`;
 
         const resquery = await client.query(query, [idEnc, idPicker]);
@@ -127,7 +127,7 @@ app.post('/api/encomendas/:id/terminar', async (req, res) => {
             await client.query('ROLLBACK');
             return res.status(404).json({
                 sucesso: false,
-                mensagem: 'encomenda nao existe neste picker'
+                mensagem: 'encomenda nao existe neste picker ou nao esta em progresso!'
             });
         }
 
@@ -229,15 +229,22 @@ app.post('/api/lotes/:tipo/iniciar', async (req, res) => {
     const tipoLote = req.params.tipo;
     const idPicker = 1; // id picker
 
+    let client;
 
     try {
+        
+        client = await pool.connect();
+        await client.query('BEGIN');
 
         const queryCheck = `SELECT COUNT(*) FROM encomendas WHERE picker_id = $1 AND STATUS IN ('em_progresso', 'em_pausa')`;
-        const checkResult = await pool.query(queryCheck, [idPicker]);
+        const checkResult = await client.query(queryCheck, [idPicker]);
 
         console.log('Recebi um pedido para iniciar uma encomenda');
 
         if (parseInt(checkResult.rows[0].count) > 0) {
+
+            await client.query('ROLLBACK');
+
             return res.status(409).json({
                 sucesso: false,
                 mensagem: "erro o user ja tem trabalho!"
@@ -251,25 +258,46 @@ app.post('/api/lotes/:tipo/iniciar', async (req, res) => {
                         WHERE status = 'atribuida' AND picker_id = $1 AND tipo_encomenda = $2
                         ORDER BY hora_limite ASC NULLS LAST
                         LIMIT 1)
-            returning id;`
-        const resultado = await pool.query(query, [idPicker, tipoLote]);
+            returning id, pedido_global_id;`
+
+        const resultado = await client.query(query, [idPicker, tipoLote]);
         if (resultado.rowCount === 0) {
+
+
+            await client.query('ROLLBACK');
+
             return res.status(404).json({
                 sucesso: false,
                 mensagem: 'Nao existe nenhuma encomenda com "atribuida"'
             });
         }
+
+        const pedidoGlobalID = resultado.rows[0].pedido_global_id;
+        const updateRequesteQCommerce = `UPDATE pedidos_globais SET status = 'em_preparacao' WHERE id = $1`
+
+        await client.query(updateRequesteQCommerce, [pedidoGlobalID]);
+
+        await client.query('COMMIT');
+
         res.json({
             sucesso: true,
             mensagem: 'missao iniciada',
             encomenda_id: resultado.rows[0].id
         });
+        
     } catch (erro) {
+        if(client){
+            await client.query('ROLLBACK');
+        }
         console.error(erro);
         res.status(500).json({
             sucesso: false,
             mensagem: 'erro ao aceder à missao'
         });
+    }finally{
+        if(client){
+            client.release();
+        }
     }
 });
 
@@ -296,7 +324,7 @@ app.post('/api/pedidos-globais/:pedidoId/atribuir_rota', async (req, res) => {
         client = await pool.connect();
         await client.query('BEGIN');
 
-        const pedidoQuey = `SELECT id, canal, janela_entrega_id, rota_id
+        const pedidoQuey = `SELECT id, canal, janela_entrega_id, rota_id, data_entrega::date::text AS data_entrega
                             FROM pedidos_globais
                             WHERE id = $1
                             FOR UPDATE;`
@@ -321,11 +349,14 @@ app.post('/api/pedidos-globais/:pedidoId/atribuir_rota', async (req, res) => {
             });
         }
 
-        const searchRot = `SELECT id, janela_entrega_id, hora_saida, status 
+        const searchRot = `SELECT id, janela_entrega_id, status, hora_saida, 
+                            hora_saida::date::text AS data_saida
                            FROM rotas
                            WHERE id = $1;`
-        const resSearchRot = await client.query(searchRot, [rota_id]);
 
+        const resSearchRot = await client.query(searchRot, [rota_id]);
+        
+    
         if (resSearchRot.rowCount === 0) {
             await client.query('ROLLBACK');
             return res.status(404).json({
@@ -334,6 +365,14 @@ app.post('/api/pedidos-globais/:pedidoId/atribuir_rota', async (req, res) => {
             });
         }
         const rota = resSearchRot.rows[0]
+
+        if(rota.data_saida !== pedido.data_entrega){
+            await client.query('ROLLBACK');
+            return res.status(409).json({
+                sucesso: false,
+                mensagem: 'data da rota nao corresponde a data de entrega'
+            });
+        }
 
         if (rota.status !== 'planeada') {
             await client.query('ROLLBACK');

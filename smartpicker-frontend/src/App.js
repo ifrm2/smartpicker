@@ -273,7 +273,7 @@ const terminarLoteCompleto = async () => {
           </thead> 
           <tbody>
             {encomendas.map((enc) =>(
-              <tr key={enc.id} style={{textAlign: 'center'}}>
+              <tr key={enc.tipo_encomenda} style={{textAlign: 'center'}}>
                 <td style={{padding: '10px'}}>
                   {new Date(enc.hora_limite).toLocaleDateString([], {hour: '2-digit', minute: '2-digit'})}
                 </td>
@@ -306,7 +306,7 @@ const terminarLoteCompleto = async () => {
           </thead>
           <tbody>
             {minhasEncomendas.map((enc) =>(
-              <tr key={enc.id} style={{textAlign: 'center'}}>
+              <tr key={`${enc.tipo_encomenda}-${enc.status}`} style={{textAlign: 'center'}}>
                 <td style={{padding: '10px'}}>
                   {new Date(enc.hora_limite).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
                 </td>
