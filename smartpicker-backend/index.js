@@ -532,6 +532,28 @@ app.post('/api/rotas', async (req, res) =>{
     }
 })
 
+app.get('/api/rotas', async(req, res)=>{
+
+    try{
+        const querySearchRota = `SELECT * FROM rotas 
+                                WHERE status = 'planeada' AND hora_saida > NOW()
+                                ORDER BY hora_saida ASC`;
+        
+        const resqQuerySearch = await pool.query(querySearchRota);
+        return res.status(200).json({
+            sucesso: true,
+            rotas: resqQuerySearch.rows
+        });
+
+    }catch(erro){
+        console.error("Erro ao procurar rotas: ", erro);
+        return res.status(500).json({
+            sucesso: false,
+            mensagem: 'Erro ao abrir rotas'
+        });
+    }
+})
+
 app.post('/api/pedidos-globais', async (req, res) => {
     const { nome_cliente, itens, canal,
         permite_substituicao = false, data_entrega,
