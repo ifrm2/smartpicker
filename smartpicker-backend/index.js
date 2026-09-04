@@ -474,6 +474,64 @@ app.post('/api/lotes/:tipo/retomar', async (req, res) => {
     }
 })
 
+app.post('/api/rotas', async (req, res) =>{
+    const janelaEntregaId = Number(req.body.janela_entrega_id);
+    const horaSaida = new Date(req.body.hora_saida);
+
+    if(!Number.isInteger(janelaEntregaId)|| janelaEntregaId <= 0){
+        return res.status(400).json({
+            sucesso: false,
+            mensagem: 'id da janela invalido'
+        });
+    }
+
+    if(Number.isNaN(horaSaida.getTime())){
+        return res.status(400).json({
+            sucesso: false,
+            mensagem: 'Hora de saída inválida'
+        });
+    }
+
+    if(horaSaida.getTime() <= Date.now()){
+        return res.status(400).json({
+            sucesso: false, 
+            mensagem: 'Nao e possivel!!!'
+        });
+    }
+    try{
+        const queryJanela = `SELECT * FROM janelas_entrega
+                             WHERE id = $1 and ativa = true`
+
+        const resultado = await pool.query(queryJanela, [janelaEntregaId]);
+
+        if(resultado.rowCount === 0){
+            return res.status(404).json({
+                sucesso: false, 
+                mensagem: 'Janela nao existe'
+            });
+        }
+        const updateQuery = `INSERT INTO rotas (janela_entrega_id, hora_saida, status) 
+                                VALUES ($1, $2, 'planeada') 
+                                RETURNING id, janela_entrega_id, hora_saida, status`;
+
+        const resUpdate = await pool.query(updateQuery, [janelaEntregaId, horaSaida]);
+
+        return res.status(201).json({
+            sucesso: true,
+            mensagem: 'nova rota criada',
+            rota: resUpdate.rows[0]
+        });
+
+    }catch (erro){
+        console.error("Error ao criar a rota: ", erro);
+        return res.status(500).json({
+            sucesso: false, 
+            mensagem: 'Invalido'
+        });
+
+    }
+})
+
 app.post('/api/pedidos-globais', async (req, res) => {
     const { nome_cliente, itens, canal,
         permite_substituicao = false, data_entrega,
