@@ -498,13 +498,18 @@ app.post('/api/rotas', async (req, res) =>{
             mensagem: 'Nao e possivel!!!'
         });
     }
+    let client;
     try{
+        client = await pool.connect();
+        await client.query('BEGIN');
+
         const queryJanela = `SELECT * FROM janelas_entrega
                              WHERE id = $1 and ativa = true`
 
-        const resultado = await pool.query(queryJanela, [janelaEntregaId]);
+        const resultado = await client.query(queryJanela, [janelaEntregaId]);
 
         if(resultado.rowCount === 0){
+            await client.query('ROLLBACK');
             return res.status(404).json({
                 sucesso: false, 
                 mensagem: 'Janela nao existe'
@@ -514,7 +519,9 @@ app.post('/api/rotas', async (req, res) =>{
                                 VALUES ($1, $2, 'planeada') 
                                 RETURNING id, janela_entrega_id, hora_saida, status`;
 
-        const resUpdate = await pool.query(updateQuery, [janelaEntregaId, horaSaida]);
+        const resUpdate = await client.query(updateQuery, [janelaEntregaId, horaSaida]);
+
+        await client.query('COMMIT');
 
         return res.status(201).json({
             sucesso: true,
@@ -523,17 +530,23 @@ app.post('/api/rotas', async (req, res) =>{
         });
 
     }catch (erro){
+        if(client){
+            await client.query('ROLLBACK');
+        }
         console.error("Error ao criar a rota: ", erro);
         return res.status(500).json({
             sucesso: false, 
             mensagem: 'Invalido'
         });
-
+    }finally{
+        if(client){
+            client.release();
+        }
     }
 })
 
 app.get('/api/rotas', async(req, res)=>{
-
+    
     try{
         const querySearchRota = `SELECT * FROM rotas 
                                 WHERE status = 'planeada' AND hora_saida > NOW()
@@ -551,6 +564,31 @@ app.get('/api/rotas', async(req, res)=>{
             sucesso: false,
             mensagem: 'Erro ao abrir rotas'
         });
+    }
+})
+
+app.get('/api/pedidos-globais/aguardar-rota', async(req, res) =>{
+    try{
+        const pedidosSearch = `SELECT * FROM pedidos_globais 
+                               WHERE status = 'recebido' 
+                               AND canal = 'domicilio' AND rota_id IS NULL 
+                                AND data_entrega IS NOT NULL AND janela_entrega_id IS NOT NULL
+                                AND data_entrega >= CURRENT_DATE
+                               ORDER BY data_entrega ASC, janela_entrega_id ASC`;
+
+        const resPedidosSearch = await pool.query(pedidosSearch);
+
+        return res.status(200).json({
+            sucesso: true,
+            pedidos: resPedidosSearch.rows
+        });
+
+    }catch(erro){
+        console.error("Erro:", erro);
+        return res.status(500).json({
+            sucesso: false, 
+            mensagem: 'Erro qq'
+        })
     }
 })
 
