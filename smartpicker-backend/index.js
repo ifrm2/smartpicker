@@ -780,7 +780,31 @@ app.post('/api/pedidos-globais', async (req, res) => {
                     [missoaID, prod.produto_id, prod.quant]);
             }
         }
+
+        const searchRota = `SELECT * FROM rotas WHERE status = 'planeada' 
+                            AND janela_entrega_id = $1 AND hora_saida::date = $2::date AND hora_saida > NOW()
+                            order by hora_saida asc
+                            limit 1`;
+
+        const resSearchRota = await client.query(searchRota, [janela_entrega_id, data_entrega]);
+
+        if(resSearchRota.rowCount > 0){
+            const rota = resSearchRota.rows[0];
+            const horaLimite = new Date(rota.hora_saida);
+            horaLimite.setMinutes(horaLimite.getMinutes() - 30);
+
+            const updatePedidoGlobal = `UPDATE pedidos_globais SET rota_id = $1, hora_limite = $2, status = 'em_preparacao' WHERE id = $3`;
+
+            await client.query(updatePedidoGlobal, [rota.id, horaLimite, pedidoGlobalID]);
+
+            const updateMission = `UPDATE encomendas SET status = 'pendente', hora_limite = $1 
+                                    WHERE pedido_global_id = $2 AND status = 'aguarda_rota'
+                                    RETURNING id`;
+            await client.query(updateMission, [horaLimite, pedidoGlobalID]);
+        }
+
         await client.query('COMMIT');
+
         res.json({
             sucesso: true,
             mensagem: `pedido de ${nome_cliente} processado! Criadas missoes para: ${Object.keys(missaoporsetor).join(' , ')}`
