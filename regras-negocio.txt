@@ -81,9 +81,17 @@ Propostas ainda por confirmar:
 
 - Existem três janelas de entrega: 10:30-13:00, 13:00-17:00 e 17:00-21:30.
 - Cada pedido escolhe uma data e uma janela de entrega no momento da criação.
-- A rota é atribuída posteriormente pelo admin ou responsável de turno.
+- O admin ou responsável de turno cria as rotas e define a respetiva data,
+  janela de entrega e hora de saída.
+- A atribuição dos pedidos às rotas é automática. Um pedido é compatível
+  quando tem a mesma data de entrega e a mesma janela de entrega da rota.
+- Quando uma rota é criada, o sistema associa-lhe automaticamente os pedidos
+  compatíveis que estejam recebidos e ainda não tenham rota.
+- Quando chega um novo pedido ao domicílio, o sistema procura automaticamente
+  a primeira rota planeada compatível que ainda não tenha saído.
+- Se não existir uma rota compatível, o pedido permanece no estado recebido e
+  as suas missões permanecem em aguarda_rota até ser criada uma rota adequada.
 - Cada rota pertence a uma janela de entrega e pode conter vários pedidos.
-- O admin ou responsável de turno define a data e hora de saída da rota.
 - A hora limite de picking corresponde a 30 minutos antes da saída da rota.
 - Esses 30 minutos não representam o tempo de picking. São uma margem para
   reunir as caixas dos vários ambientes, verificar os pedidos, carregar e
@@ -150,7 +158,8 @@ Pedido global
 - Data e hora de entrada.
 - SLA calculado, quando for q-commerce.
 - Data e janela de entrega, quando for domicílio.
-- Rota atribuída, quando for domicílio e a rota já estiver planeada.
+- Rota atribuída automaticamente, quando existir uma rota planeada com a
+  mesma data e janela de entrega.
 - Hora limite.
 - Autorização do cliente para substituições.
 - Estado geral.
@@ -174,20 +183,26 @@ Missão de picking
 - Hora limite.
 
 
-8. PRÓXIMOS PASSOS
+8. ESTADO DO DESENVOLVIMENTO
 
-1. Validar os produtos antes de criar o pedido e devolver um erro 400 claro
-   quando algum produto ou quantidade for inválido.
-2. Alterar a reclamação de q-commerce para puxar apenas um pedido de cada vez,
-   ordenado pela hora limite.
-3. Criar a funcionalidade para atribuir uma rota a pedidos de domicílio,
-   calcular a hora limite e libertar as missões para picking.
-4. Criar a funcionalidade para atribuir e terminar a responsabilidade de turno.
-5. Criar a funcionalidade do admin ou responsável de turno para escolher o
+Concluído:
+1. Validação dos produtos antes da criação do pedido.
+2. Reclamação de apenas um pedido q-commerce de cada vez, ordenado pela
+   hora limite.
+3. Criação e listagem de rotas planeadas.
+4. Atribuição automática de pedidos de domicílio a rotas compatíveis, tanto
+   quando a rota é criada depois do pedido como quando o pedido chega depois
+   da rota.
+5. Cálculo da hora limite e libertação das missões para picking quando a rota
+   é atribuída.
+
+Próximos passos:
+1. Criar a funcionalidade para atribuir e terminar a responsabilidade de turno.
+2. Criar a funcionalidade do admin ou responsável de turno para escolher o
    responsável pelo q-commerce.
-6. Construir a fila de trabalho unificada e ordenada pela hora limite.
-7. Representar a consolidação das caixas por ambiente.
-8. Completar o fluxo de picking e o estado final do pedido global.
+3. Construir a fila de trabalho unificada e ordenada pela hora limite.
+4. Representar a consolidação das caixas por ambiente.
+5. Completar o fluxo de picking e o estado final do pedido global.
 
 
 9. COMPORTAMENTO TÉCNICO VALIDADO
@@ -199,6 +214,13 @@ Missão de picking
 - A criação de um pedido q-commerce com vários produtos foi testada com sucesso.
 - O cálculo do prazo mínimo de 15 minutos foi confirmado na base de dados.
 - O ROLLBACK foi testado com um produto inexistente e não deixou registos parciais.
+- A criação de uma rota e a atribuição dos pedidos e missões compatíveis
+  decorrem na mesma transação.
+- Ao criar uma rota, os pedidos recebidos com a mesma data e janela são
+  associados automaticamente e as respetivas missões passam para pendente.
+- Ao criar um pedido de domicílio, é procurada uma rota planeada compatível.
+  Se for encontrada, o pedido passa para em_preparacao e as missões para
+  pendente; caso contrário, permanecem recebido e aguarda_rota, respetivamente.
 
 
 10. FORA DO MVP
